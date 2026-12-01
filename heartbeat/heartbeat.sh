@@ -66,14 +66,27 @@ log() {
 }
 
 put_task() {
-  curl -s --max-time 10 --unix-socket "$SOCKET" \
+  local code
+  code=$(curl -s --max-time 10 --unix-socket "$SOCKET" -o /dev/null -w '%{http_code}' \
     -H 'Content-Type: application/json' \
-    -X PUT "http://sprite/v1/tasks/$TASK_NAME" -d '{"expire":"5m"}'
+    -X PUT "http://sprite/v1/tasks/$TASK_NAME" -d '{"expire":"5m"}')
+  # curl exits 0 even on HTTP-level failure; check the status code, or a dead
+  # Tasks API logs as a successful refresh while the sprite sleeps on running
+  # work (found 2026-12-01).
+  case "$code" in
+    2*) return 0 ;;
+    *) log "task PUT failed: http ${code:-none}"; return 1 ;;
+  esac
 }
 
 delete_task() {
-  curl -s --max-time 10 --unix-socket "$SOCKET" \
-    -X DELETE "http://sprite/v1/tasks/$TASK_NAME"
+  local code
+  code=$(curl -s --max-time 10 --unix-socket "$SOCKET" -o /dev/null -w '%{http_code}' \
+    -X DELETE "http://sprite/v1/tasks/$TASK_NAME")
+  case "$code" in
+    2*) return 0 ;;
+    *) log "task DELETE failed: http ${code:-none}"; return 1 ;;
+  esac
 }
 
 # Print the name of one fresh marker file, or nothing.
@@ -176,19 +189,27 @@ sample() {
 }
 
 beat() {
-  local reason=""
+  local reason="" m w l
   sample
-  reason=$(fresh_marker || true)
-  if [ -z "$reason" ]; then
-    reason=$(live_work_reason || true)
+  # Evaluate the marker and running-work sources every beat — never
+  # short-circuit. A fresh marker previously hid running jobs for the whole
+  # marker TTL: found 2026-12-01, a 1.5h lint job died runtime_lost because
+  # the machine froze in the minute the marker went stale and
+  # live_work_reason had never run once overnight. The legacy source stays
+  # lazy (its doctor sessions scan is the expensive one and only covers
+  # pre-plugin sessions).
+  m=$(fresh_marker || true)
+  w=$(live_work_reason || true)
+  if [ -z "$m" ] && [ -z "$w" ]; then
+    l=$(legacy_active_reason || true)
   fi
-  if [ -z "$reason" ]; then
-    reason=$(legacy_active_reason || true)
-  fi
+  [ -n "$m" ] && reason="$m"
+  [ -n "$w" ] && reason="$reason${reason:+ }$w"
+  [ -n "$l" ] && reason="$reason${reason:+ }$l"
 
   if [ -n "$reason" ]; then
     if ! put_task; then
-      log "refresh FAILED (curl exit $?); busy reason: $reason"
+      log "refresh FAILED; busy reason: $reason"
     elif [ "$WAS_BUSY" -eq 0 ]; then
       log "awake: $reason"
     else
@@ -199,7 +220,7 @@ beat() {
   else
     if [ "$WAS_BUSY" -eq 1 ]; then
       if ! delete_task; then
-        log "task delete FAILED (curl exit $?); task will expire on its own"
+        log "task delete FAILED; task will expire on its own"
       else
         log "idle: released task $TASK_NAME"
       fi
