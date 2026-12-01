@@ -189,7 +189,7 @@ sample() {
 }
 
 beat() {
-  local reason="" m w l
+  local reason="" m="" w="" l=""
   sample
   # Evaluate the marker and running-work sources every beat — never
   # short-circuit. A fresh marker previously hid running jobs for the whole
