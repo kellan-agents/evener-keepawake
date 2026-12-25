@@ -63,6 +63,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 printf 'curl %s %s\n' "${method:-GET}" "${url##*/}" >>"${EVENER_KEEPAWAKE_TEST_LOG:?}"
+# The heartbeat reads the status code (-w '%{http_code}'), not the exit code.
+[ -n "$method" ] && printf '%s' "${EVENER_KEEPAWAKE_TEST_HTTP:-200}"
 exit 0
 EOF
   chmod +x "$T/bin/evener" "$T/bin/curl"
@@ -114,6 +116,17 @@ fresh_marker_holds_task() {
   [ "$(puts)" -ge 1 ] || { echo "no task PUT for fresh marker:"; cat "$STUB" 2>/dev/null; return 1; }
   grep -q "awake: " "$T/state/heartbeat.log" \
     || { echo "no awake: line:"; cat "$T/state/heartbeat.log"; return 1; }
+}
+
+api_error_is_not_a_refresh() {
+  # curl exits 0 on an HTTP error, so a dead Tasks API once logged as awake.
+  : >"$T/state/test-sid-0001"
+  export EVENER_KEEPAWAKE_TEST_HTTP=503
+  bash "$ROOT/heartbeat/heartbeat.sh" --once || true
+  grep -q "task PUT failed: http 503" "$T/state/heartbeat.log" \
+    || { echo "the 503 was not reported:"; cat "$T/state/heartbeat.log"; return 1; }
+  ! grep -q "awake: " "$T/state/heartbeat.log" \
+    || { echo "a failed refresh logged as awake"; return 1; }
 }
 
 stale_marker_ignored() {
@@ -199,7 +212,7 @@ metadata_neutral() {
 # --- run --------------------------------------------------------------------
 
 cd "$ROOT"
-for c in fresh_marker_holds_task stale_marker_ignored \
+for c in fresh_marker_holds_task api_error_is_not_a_refresh stale_marker_ignored \
          busy_to_idle_releases_task running_job_of_live_daemon_holds \
          legacy_source_disabled_by_default sample_line_has_fly_counters \
          metadata_neutral; do
