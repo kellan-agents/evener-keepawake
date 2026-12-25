@@ -79,7 +79,7 @@ EOF
   # Throwaway HOME keeps the tools' `PATH="$HOME/.local/bin:$PATH"` prepend
   # from shadowing the stubs with real binaries.
   export HOME="$T/home"
-  unset LEGACY_CUTOFF EVENER_KEEPAWAKE_LEGACY_CUTOFF \
+  unset LEGACY_CUTOFF EVENER_KEEPAWAKE_LEGACY_CUTOFF EVENER_KEEPAWAKE_TEST_HTTP \
         EVENER_KEEPAWAKE_INTERVAL EVENER_KEEPAWAKE_CPU_STAT \
         EVENER_KEEPAWAKE_MEMCG 2>/dev/null || true
 }
